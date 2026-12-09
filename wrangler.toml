@@ -1,4 +1,4 @@
-name = "https-github-com-maxorion1-beemax"
+name = "beemax"
 main = "apps/worker/src/index.ts"
 compatibility_date = "2026-10-26"
 account_id = "99960cd7f2ea8da54f2a37fa3d8beda3"
@@ -23,8 +23,9 @@ BEEMAX_REASONING_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
 BEEMAX_DAILY_FREE_NEURON_LIMIT = "9000"
 BEEMAX_MAX_BILLED_USD = "0.00"
 BEEMAX_HIDE_COST_ESTIMATES_IN_UI = "true"
-ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://portal-os1.pages.dev,https://portal-os1-969.pages.dev,https://max-games.pages.dev,https://https-github-com-maxorion1-beemax.maxjurrreau1350.workers.dev"
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://portal-os1.pages.dev,https://portal-os1-969.pages.dev,https://max-games.pages.dev,https://beemax.maxjurrreau1350.workers.dev"
 ICVS_ENABLED = "true"
+EXA_SEARCH_ENABLED = "true"
 MAX_PROCESS_HEAP_BYTES = 2097152 # 2MB Hard Cap
 # Keep research disabled until a source, cost controls, and release checks are approved.
 RESEARCH_SOURCE_EMBEDDED_ENABLED = "false"
@@ -33,8 +34,8 @@ RESEARCH_READER_DAILY_LIMIT = "0"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "portal-os1-production1-db"
-database_id = "485a8af4-9c9e-40ef-b6e5-1bafd21c328d"
+database_name = "portal-os1-production2-db"
+database_id = "83a4cbc9-f6ab-4912-96cb-5416d20d30de"
 migrations_dir = "apps/worker/d1/migrations"
 
 [durable_objects]

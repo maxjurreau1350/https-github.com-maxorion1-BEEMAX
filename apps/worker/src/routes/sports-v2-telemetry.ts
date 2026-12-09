@@ -1,5 +1,5 @@
 import type { Env } from "../types";
-import { buildMissionControlV2Telemetry } from "../../../services/sports-v2/telemetry.js";
+import { buildMissionControlV2Telemetry } from "../../../../services/sports-v2/telemetry.js";
 
 /** Adds v2 details without replacing the existing mission-control JSON contract. */
 export async function withMissionControlV2Telemetry(request: Request, response: Response, env: Env): Promise<Response> {

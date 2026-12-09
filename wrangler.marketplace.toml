@@ -14,8 +14,8 @@ MARKETPLACE_ORIGIN = "https://market-place.maxjurrreau1350.workers.dev"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "portal-os1-production1-db"
-database_id = "485a8af4-9c9e-40ef-b6e5-1bafd21c328d"
+database_name = "portal-os1-production2-db"
+database_id = "83a4cbc9-f6ab-4912-96cb-5416d20d30de"
 migrations_dir = "apps/worker/d1/migrations"
 # Provision DOWNLOADS_SECRET as a Wrangler secret (minimum 32 random bytes),
 # not as a plaintext [vars] entry. The audited HMAC route is enabled when set.

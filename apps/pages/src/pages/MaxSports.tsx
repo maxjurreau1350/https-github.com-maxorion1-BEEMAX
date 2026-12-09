@@ -13,6 +13,7 @@ export default function MaxSports() {
   const { role } = useGovernor();
   const games = useLiveGames();
   const teams = useTeams();
+  const [playLabOpen, setPlayLabOpen] = useState(false);
   const teamNames = new Map((teams.data?.teams ?? []).map((team) => [team.id, `${team.city} ${team.name}`]));
 
   return (
@@ -27,7 +28,7 @@ export default function MaxSports() {
           <h1 id="max-sports-title">See the game<br /><em>from a new angle.</em></h1>
           <p>Explore plays and scenarios in your dedicated MAX-SPORTS workspace.</p>
           <div className="max-sports__actions">
-            <a href="#sports-play">Explore the play <span aria-hidden="true">↗</span></a>
+            <a href="#sports-play" onClick={() => setPlayLabOpen(true)}>Explore the play <span aria-hidden="true">↗</span></a>
             <a href="#sports-scenarios">Open scenario lab <span aria-hidden="true">↗</span></a>
           </div>
         </div>
@@ -57,7 +58,11 @@ export default function MaxSports() {
           </div>
         ) : <p className="max-sports__empty">No games are available in the catalog yet.</p>)}
       </section>
-      <div id="sports-play" className="max-sports__section"><Suspense fallback={<p>Loading play lab…</p>}><SportsReplay /></Suspense></div>
+      <div id="sports-play" className="max-sports__section">
+        {playLabOpen
+          ? <Suspense fallback={<p role="status">Loading play lab…</p>}><SportsReplay /></Suspense>
+          : <button type="button" className="primary" onClick={() => setPlayLabOpen(true)}>Load interactive play lab</button>}
+      </div>
       <div id="sports-scenarios" className="max-sports__section"><MaxSim embedded /></div>
     </section>
   );
