@@ -1,4 +1,4 @@
-name = "market-place"
+name = "market-place1"
 main = "apps/worker/src/marketplace-worker.ts"
 compatibility_date = "2026-04-01"
 account_id = "99960cd7f2ea8da54f2a37fa3d8beda3"
@@ -10,17 +10,42 @@ not_found_handling = "single-page-application"
 run_worker_first = ["/api/*"]
 
 [vars]
-MARKETPLACE_ORIGIN = "https://market-place.maxjurrreau1350.workers.dev"
+ENVIRONMENT = "production"
+MARKETPLACE_ORIGIN = "https://market-place1.maxjurrreau1350.workers.dev"
+ALLOWED_ORIGINS = "https://market-place1.maxjurrreau1350.workers.dev"
+
+[[services]]
+binding = "SPORTS_API"
+service = "https-github-com-maxorion1-beemax1"
 
 [[d1_databases]]
 binding = "DB"
-database_name = "portal-os1-production1-db"
-database_id = "485a8af4-9c9e-40ef-b6e5-1bafd21c328d"
+database_name = "portal-os1-production3-db"
+database_id = "da4d2251-075b-4346-81b7-a0c5ab5990bf"
 migrations_dir = "apps/worker/d1/migrations"
-# Provision DOWNLOADS_SECRET as a Wrangler secret (minimum 32 random bytes),
-# not as a plaintext [vars] entry. The audited HMAC route is enabled when set.
+# Provision DOWNLOADS_SECRET and SPORTS_TELEMETRY_TOKEN as Wrangler secrets,
+# not as plaintext [vars] entries. The telemetry token authorizes this read-only proxy.
 # Keep DOWNLOADS as a trusted service binding that issues provider-native URLs.
 # No public endpoint accepts payment or execution success from a browser.
 
 [triggers]
 crons = ["*/5 * * * *"]
+
+[env.staging]
+name = "marketplace-worker-staging"
+
+[env.staging.vars]
+ENVIRONMENT = "staging"
+MARKETPLACE_ORIGIN = "https://marketplace-worker-staging.maxjurrreau1350.workers.dev"
+ALLOWED_ORIGINS = "https://marketplace-worker-staging.maxjurrreau1350.workers.dev"
+
+[[env.staging.services]]
+binding = "SPORTS_API"
+# Temporary: staging marketplace currently proxies the production Portal Worker.
+service = "https-github-com-maxorion1-beemax1"
+
+[[env.staging.d1_databases]]
+binding = "DB"
+database_name = "portal-os1-staging-db"
+database_id = "2e9db6e8-593f-4417-9330-1064e34f2e38"
+migrations_dir = "apps/worker/d1/migrations"

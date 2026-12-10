@@ -1,0 +1,116 @@
+name: Marketplace Build, D1 & Deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_env:
+        description: "Target environment"
+        required: true
+        type: choice
+        default: staging
+        options:
+          - staging
+          - production
+      action:
+        description: "Operation to run"
+        required: true
+        type: choice
+        default: build-only
+        options:
+          - build-only
+          - deploy
+          - inspect
+          - migrate
+          - seed
+
+permissions:
+  contents: read
+
+jobs:
+  marketplace:
+    runs-on: ubuntu-latest
+    # Configure the GitHub production environment with required reviewers for a production approval gate.
+    environment:
+      name: ${{ inputs.target_env }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Node.js
+        if: inputs.action == 'build-only' || inputs.action == 'deploy'
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        if: inputs.action == 'build-only' || inputs.action == 'deploy'
+        run: npm ci
+
+      - name: Build Marketplace bundle
+        if: inputs.action == 'build-only' || inputs.action == 'deploy'
+        run: npm run build:marketplace
+
+      - name: Resolve target database and deploy flags
+        id: target
+        shell: bash
+        env:
+          TARGET_ENV: ${{ inputs.target_env }}
+        run: |
+          if [ "$TARGET_ENV" = "production" ]; then
+            echo "db_name=portal-os1-production3-db" >> "$GITHUB_OUTPUT"
+            echo "deploy_args=--config wrangler.marketplace.toml" >> "$GITHUB_OUTPUT"
+          else
+            echo "db_name=portal-os1-staging-db" >> "$GITHUB_OUTPUT"
+            echo "deploy_args=--config wrangler.marketplace.toml --env staging" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Inspect releases in target D1
+        if: inputs.action == 'inspect'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute ${{ steps.target.outputs.db_name }} --remote --config wrangler.marketplace.toml --command="SELECT id, slug, title, type, price_minor, withdrawn_at FROM marketplace_releases LIMIT 20;"
+
+      - name: Apply D1 migrations to target database
+        if: inputs.action == 'migrate'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 migrations apply ${{ steps.target.outputs.db_name }} --remote --config wrangler.marketplace.toml
+
+      # The release artifact and download reference below are placeholders. Replace them with
+      # a real artifact and trusted download-provider reference before enabling customer downloads.
+      - name: Seed MAX-Sports V2 product
+        if: inputs.action == 'seed'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute ${{ steps.target.outputs.db_name }} --remote --config wrangler.marketplace.toml --command="INSERT OR IGNORE INTO products (id, name, description, stage) VALUES ('prod-max-sports-v2', 'MAX-Sports V2 Suite', 'Sports accuracy, CLV analytics, and MLB/NHL partition telemetry.', 'Idea');"
+
+      - name: Seed MAX-Sports V2 creator
+        if: inputs.action == 'seed'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute ${{ steps.target.outputs.db_name }} --remote --config wrangler.marketplace.toml --command="INSERT OR IGNORE INTO marketplace_creators (id, slug, name, bio) VALUES ('creator-max-sports', 'max-sports', 'MAX Sports', 'MLB and NHL quantitative models, Closing Line Value (CLV) analytics, and mission control telemetry.');"
+
+      - name: Seed MAX-Sports V2 release
+        if: inputs.action == 'seed'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: d1 execute ${{ steps.target.outputs.db_name }} --remote --config wrangler.marketplace.toml --command="INSERT OR IGNORE INTO marketplace_releases (id, product_id, slug, title, summary, type, creator_id, price_minor, currency, artifact, digest, download_ref, published_at, withdrawn_at) VALUES ('rel-max-sports-v2', 'prod-max-sports-v2', 'max-sports-v2', 'MAX-Sports V2 Telemetry & Edge Suite', 'MLB and NHL model accuracy, Closing Line Value (CLV) tracking, and partition diagnostics.', 'app', 'creator-max-sports', 0, 'USD', 'max-sports-v2.bundle', '0000000000000000000000000000000000000000000000000000000000000000', 'max-sports-v2-suite', strftime('%Y-%m-%dT%H:%M:%SZ','now'), NULL);"
+
+      - name: Deploy Marketplace Worker
+        if: inputs.action == 'deploy'
+        uses: cloudflare/wrangler-action@v4
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: deploy ${{ steps.target.outputs.deploy_args }}

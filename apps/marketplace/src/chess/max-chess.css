@@ -1,5 +1,6 @@
-.chess-scene-shell { width:100%; height:100%; display:flex; flex-direction:column; }
-.chess-scene-shell .chess-scene { flex:1; min-height:0; }
+.chess-scene-shell { width:100%; height:auto; min-width:0; display:flex; flex-direction:column; }
+.chess-scene-shell .chess-scene { position:relative; flex:0 0 auto; width:100%; height:auto; aspect-ratio:1 / 1; min-height:0; overflow:hidden; }
+.chess-scene canvas { display:block; width:100%; height:100%; touch-action:none; }
 .chess-scene-controls { display:flex; gap:6px; align-items:center; justify-content:center; margin-top:8px; }
 .chess-scene-controls button { min-width:32px; height:28px; padding:5px 8px; border:1px solid #ffffff20; border-radius:5px; background:#0d171178; color:#c0ccbd; }
 

@@ -1,4 +1,4 @@
-name = "https-github-com-maxorion1-beemax"
+name = "https-github-com-maxorion1-beemax1"
 main = "apps/worker/src/index.ts"
 compatibility_date = "2026-10-26"
 account_id = "99960cd7f2ea8da54f2a37fa3d8beda3"
@@ -23,7 +23,7 @@ BEEMAX_REASONING_MODEL = "@cf/meta/llama-3.1-8b-instruct-fp8-fast"
 BEEMAX_DAILY_FREE_NEURON_LIMIT = "9000"
 BEEMAX_MAX_BILLED_USD = "0.00"
 BEEMAX_HIDE_COST_ESTIMATES_IN_UI = "true"
-ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://portal-os1.pages.dev,https://portal-os1-969.pages.dev,https://max-games.pages.dev,https://https-github-com-maxorion1-beemax.maxjurrreau1350.workers.dev"
+ALLOWED_ORIGINS = "http://localhost:5173,http://127.0.0.1:5173,https://portal-os1.pages.dev,https://portal-os1-969.pages.dev,https://max-games.pages.dev"
 ICVS_ENABLED = "true"
 MAX_PROCESS_HEAP_BYTES = 2097152 # 2MB Hard Cap
 # Keep research disabled until a source, cost controls, and release checks are approved.

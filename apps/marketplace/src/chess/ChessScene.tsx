@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import * * as THREE from "three";
+import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import type { Chess, Square } from "chess.js";
 
@@ -11,11 +11,20 @@ type Props = {
   onSquare: (square: Square) => void;
 };
 
+const CLICK_SLOP_PX = 6;
+const YAW_EASING = 0.14;
+
+type PointerStart = { x: number; y: number; pointerId: number };
+
 export default function ChessScene({ game, selected, moves, flipped, onSquare }: Props) {
   const hostRef = useRef<HTMLDivElement>(null);
   const callback = useRef(onSquare);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const targetYawRef = useRef<number | null>(null);
+  const currentYawRef = useRef<number | null>(null);
+  const lastFlippedRef = useRef(flipped);
+  const initialYawRef = useRef<number>(Math.atan2(9, 14));
   const [unavailable, setUnavailable] = useState(false);
   callback.current = onSquare;
 
@@ -36,6 +45,9 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.style.touchAction = "none";
+    renderer.domElement.style.userSelect = "none";
+    renderer.domElement.style.display = "block";
     host.appendChild(renderer.domElement);
 
     const scene = new THREE.Scene();
@@ -43,7 +55,18 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
 
     const camera = new THREE.PerspectiveCamera(34, 1, .1, 100);
     cameraRef.current = camera;
-    camera.position.set(flipped ? -9 : 9, 12.5, flipped ? -14 : 14);
+    const baseYaw = flipped ? Math.atan2(-9, -14) : Math.atan2(9, 14);
+    if (lastFlippedRef.current !== flipped) {
+      lastFlippedRef.current = flipped;
+      currentYawRef.current = baseYaw;
+      targetYawRef.current = baseYaw;
+    } else if (currentYawRef.current === null || targetYawRef.current === null) {
+      currentYawRef.current = baseYaw;
+      targetYawRef.current = baseYaw;
+    }
+    initialYawRef.current = baseYaw;
+    const initialYaw = currentYawRef.current ?? baseYaw;
+    camera.position.set(Math.sin(initialYaw) * 9, 12.5, Math.cos(initialYaw) * 14);
     camera.lookAt(0, 0, 0);
 
     scene.add(new THREE.HemisphereLight(0xfff7df, 0x344936, 2.2));
@@ -100,7 +123,6 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
       return object;
     };
 
-    // Classic tournament board proportions: broad frame, thin inset squares, walnut/maple contrast.
     addMesh(new THREE.BoxGeometry(8.82,.18,8.82), frame, scene, 0,-.35,0);
     addMesh(new THREE.BoxGeometry(8.58,.16,8.58), walnutEdge, scene, 0,-.23,0);
 
@@ -147,7 +169,6 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
       const main = piece.color === "w" ? ivory : ebony;
       const edge = piece.color === "w" ? ivoryEdge : ebonyEdge;
 
-      // Heavy doubled base rings and a lathed Staunton body.
       addMesh(new THREE.CylinderGeometry(.31,.36,.10,40), edge, group, 0,.06,0);
       addMesh(new THREE.CylinderGeometry(.28,.31,.08,40), main, group, 0,.14,0);
       const points = profiles[piece.type].map(([x,y]) => new THREE.Vector2(x,y));
@@ -161,40 +182,18 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
         addMesh(new THREE.CylinderGeometry(.30,.30,.10,32), main, group, 0,.82,0);
         for (let i = 0; i < 4; i++) {
           const angle = i * Math.PI / 2;
-          addMesh(
-            new THREE.BoxGeometry(.16,.18,.16),
-            main,
-            group,
-            Math.cos(angle)*.23,
-            .95,
-            Math.sin(angle)*.23,
-          );
+          addMesh(new THREE.BoxGeometry(.16,.18,.16), main, group, Math.cos(angle)*.23,.95,Math.sin(angle)*.23);
         }
         addMesh(new THREE.CylinderGeometry(.34,.32,.08,32), edge, group, 0,.84,0);
       }
 
       if (piece.type === "n") {
         const shape = new THREE.Shape();
-        shape.moveTo(-.18,.28);
-        shape.lineTo(-.21,.58);
-        shape.lineTo(-.12,.84);
-        shape.lineTo(.04,.94);
-        shape.lineTo(.17,.80);
-        shape.lineTo(.31,.65);
-        shape.lineTo(.22,.53);
-        shape.lineTo(.10,.56);
-        shape.lineTo(-.05,.44);
-        shape.lineTo(-.12,.30);
-        shape.closePath();
-
-        const horse = addMesh(
-          new THREE.ExtrudeGeometry(shape,{depth:.20,bevelEnabled:true,bevelThickness:.035,bevelSize:.025,bevelSegments:3}),
-          main,
-          group,
-          0,
-          .18,
-          -.10,
-        );
+        shape.moveTo(-.18,.28); shape.lineTo(-.21,.58); shape.lineTo(-.12,.84);
+        shape.lineTo(.04,.94); shape.lineTo(.17,.80); shape.lineTo(.31,.65);
+        shape.lineTo(.22,.53); shape.lineTo(.10,.56); shape.lineTo(-.05,.44);
+        shape.lineTo(-.12,.30); shape.closePath();
+        const horse = addMesh(new THREE.ExtrudeGeometry(shape,{depth:.20,bevelEnabled:true,bevelThickness:.035,bevelSize:.025,bevelSegments:3}), main, group, 0,.18,-.10);
         horse.rotation.y = piece.color === "w" ? 0 : Math.PI;
         addMesh(new THREE.SphereGeometry(.07,16,10), edge, group, -.05,.98,.03);
       }
@@ -234,43 +233,70 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controlsRef.current = controls;
-    controls.target.set(0,.15,0);
+    controls.target.set(0, 0.15, 0);
     controls.enableDamping = true;
-    controls.dampingFactor = .08;
+    controls.dampingFactor = 0.08;
     controls.enablePan = false;
     controls.enableZoom = true;
+    controls.enableRotate = false;
+    controls.mouseButtons = {
+      LEFT: undefined,
+      MIDDLE: THREE.MOUSE.DOLLY,
+      RIGHT: undefined,
+    };
     controls.minDistance = 10;
     controls.maxDistance = 24;
-    controls.minPolarAngle = Math.PI*.20;
-    controls.maxPolarAngle = Math.PI*.48;
+    controls.minPolarAngle = Math.PI * 0.2;
+    controls.maxPolarAngle = Math.PI * 0.48;
     controls.saveState();
 
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
-    let pointerStart: {x:number;y:number}|null = null;
+    let pointerStart: PointerStart | null = null;
 
     const down = (event: PointerEvent) => {
-      pointerStart = {x:event.clientX,y:event.clientY};
+      if (event.button !== 0 || !event.isPrimary) return;
+      pointerStart = { x: event.clientX, y: event.clientY, pointerId: event.pointerId };
+      try {
+        renderer.domElement.setPointerCapture(event.pointerId);
+      } catch {
+        // Pointer capture may be unavailable in test environments or older browsers.
+      }
+    };
+
+    const cancelPointer = (event: PointerEvent) => {
+      if (pointerStart?.pointerId === event.pointerId) pointerStart = null;
     };
 
     const click = (event: PointerEvent) => {
-      if (pointerStart && Math.hypot(event.clientX-pointerStart.x,event.clientY-pointerStart.y)>5) return;
+      const start = pointerStart;
+      if (event.button !== 0 || !start || start.pointerId !== event.pointerId) return;
+      pointerStart = null;
+      const distance = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+      if (distance > CLICK_SLOP_PX) return;
+
       const rect = renderer.domElement.getBoundingClientRect();
-      pointer.set((event.clientX-rect.left)/rect.width*2-1,-(event.clientY-rect.top)/rect.height*2+1);
-      raycaster.setFromCamera(pointer,camera);
-      const hit = raycaster.intersectObjects(scene.children,true).find(item => item.object.userData.square);
+      if (!rect.width || !rect.height) return;
+      pointer.set(
+        (event.clientX - rect.left) / rect.width * 2 - 1,
+        -((event.clientY - rect.top) / rect.height) * 2 + 1,
+      );
+      raycaster.setFromCamera(pointer, camera);
+      const hit = raycaster.intersectObjects(scene.children, true).find((item) => item.object.userData.square);
       if (hit?.object.userData.square) callback.current(hit.object.userData.square as Square);
     };
 
-    renderer.domElement.addEventListener("pointerdown",down);
-    renderer.domElement.addEventListener("pointerup",click);
+    renderer.domElement.addEventListener("pointerdown", down);
+    renderer.domElement.addEventListener("pointerup", click);
+    renderer.domElement.addEventListener("pointercancel", cancelPointer);
+    renderer.domElement.addEventListener("lostpointercapture", cancelPointer);
 
     const resize = () => {
       const width = host.clientWidth;
       const height = host.clientHeight;
       if (!width || !height) return;
-      renderer.setSize(width,height,false);
-      camera.aspect = width/height;
+      renderer.setSize(width, height, false);
+      camera.aspect = width / height;
       camera.updateProjectionMatrix();
     };
 
@@ -280,8 +306,23 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
 
     let frameId = 0;
     const animate = () => {
+      const targetYaw = targetYawRef.current;
+      const currentYaw = currentYawRef.current;
+      if (targetYaw !== null && currentYaw !== null) {
+        const deltaYaw = targetYaw - currentYaw;
+        if (Math.abs(deltaYaw) > 0.0005) {
+          const nextYaw = currentYaw + deltaYaw * YAW_EASING;
+          currentYawRef.current = nextYaw;
+          const offset = camera.position.clone().sub(controls.target);
+          const radius = Math.hypot(offset.x, offset.z);
+          camera.position.x = controls.target.x + Math.sin(nextYaw) * radius;
+          camera.position.z = controls.target.z + Math.cos(nextYaw) * radius;
+        } else {
+          currentYawRef.current = targetYaw;
+        }
+      }
       controls.update();
-      renderer.render(scene,camera);
+      renderer.render(scene, camera);
       frameId = requestAnimationFrame(animate);
     };
     animate();
@@ -289,61 +330,101 @@ export default function ChessScene({ game, selected, moves, flipped, onSquare }:
     return () => {
       cancelAnimationFrame(frameId);
       observer.disconnect();
-      renderer.domElement.removeEventListener("pointerdown",down);
-      renderer.domElement.removeEventListener("pointerup",click);
+      renderer.domElement.removeEventListener("pointerdown", down);
+      renderer.domElement.removeEventListener("pointerup", click);
+      renderer.domElement.removeEventListener("pointercancel", cancelPointer);
+      renderer.domElement.removeEventListener("lostpointercapture", cancelPointer);
       controls.dispose();
-      controlsRef.current=null;
-      cameraRef.current=null;
-      geometries.forEach(g=>g.dispose());
-      materials.forEach(m=>m.dispose());
+      controlsRef.current = null;
+      cameraRef.current = null;
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((material) => material.dispose());
       renderer.dispose();
       renderer.domElement.remove();
     };
   }, [game, game.fen(), selected, moves.join(" "), flipped]);
 
   function rotate(delta: number) {
-    const controls=controlsRef.current;
-    const camera=cameraRef.current;
-    if (!controls || !camera) return;
-    const offset=camera.position.clone().sub(controls.target);
-    const spherical=new THREE.Spherical().setFromVector3(offset);
-    spherical.theta+=delta;
-    camera.position.copy(controls.target).add(new THREE.Vector3().setFromSpherical(spherical));
-    camera.lookAt(controls.target);
-    controls.update();
+    const targetYaw = targetYawRef.current;
+    if (targetYaw === null) return;
+    targetYawRef.current = targetYaw + delta;
   }
 
   function zoom(delta: number) {
-    const controls=controlsRef.current;
-    const camera=cameraRef.current;
+    const controls = controlsRef.current;
+    const camera = cameraRef.current;
     if (!controls || !camera) return;
-    const offset=camera.position.clone().sub(controls.target);
-    offset.setLength(THREE.MathUtils.clamp(offset.length()+delta,10,24));
+    const offset = camera.position.clone().sub(controls.target);
+    offset.setLength(THREE.MathUtils.clamp(offset.length() + delta, 10, 24));
     camera.position.copy(controls.target).add(offset);
     camera.lookAt(controls.target);
     controls.update();
   }
 
-  function resetView() { controlsRef.current?.reset(); }
+  function resetView() {
+    const controls = controlsRef.current;
+    const camera = cameraRef.current;
+    if (!controls || !camera) return;
+    const target = controls.target;
+    const currentYaw = currentYawRef.current ?? initialYawRef.current;
+    const offset = camera.position.clone().sub(target);
+    const radius = Math.hypot(offset.x, offset.z);
+    const resetRadius = Math.sqrt(9 * 9 + 14 * 14);
+    const distance = THREE.MathUtils.clamp(resetRadius, controls.minDistance, controls.maxDistance);
+    const vertical = Math.sqrt(Math.max(0, distance * distance - resetRadius * resetRadius)) + 12.5 - 12.5;
+    camera.position.set(
+      target.x + Math.sin(currentYaw) * radius,
+      12.5,
+      target.z + Math.cos(currentYaw) * radius,
+    );
+    // Restore the original camera distance while allowing the azimuth to ease back.
+    const originalDirection = camera.position.clone().sub(target).normalize();
+    camera.position.copy(target).addScaledVector(originalDirection, distance);
+    camera.position.y = target.y + vertical;
+    targetYawRef.current = initialYawRef.current;
+    controls.update();
+  }
 
-  const fallbackSymbols: Record<string,string> = { wk:"♔",wq:"♕",wr:"♖",wb:"♗",wn:"♘",wp:"♙",bk:"♚",bq:"♛",br:"♜",bb:"♝",bn:"♞",bp:"♟" };
-  const ranks = flipped ? [1,2,3,4,5,6,7,8] : [8,7,6,5,4,3,2,1];
+  const fallbackSymbols: Record<string, string> = {
+    wk: "♔", wq: "♕", wr: "♖", wb: "♗", wn: "♘", wp: "♙",
+    bk: "♚", bq: "♛", br: "♜", bb: "♝", bn: "♞", bp: "♟",
+  };
+  const ranks = flipped ? [1, 2, 3, 4, 5, 6, 7, 8] : [8, 7, 6, 5, 4, 3, 2, 1];
   const files = flipped ? "hgfedcba" : "abcdefgh";
 
-  return <div className="chess-scene-shell">
-    <div className="chess-scene" ref={hostRef} aria-label="Interactive 3D tournament chess board">
-      {unavailable && <div className="chess-perspective"><div className="chess-perspective-board">{ranks.flatMap(rank => [...files].map(file => {
-        const square=`${file}${rank}` as Square;
-        const piece=game.get(square);
-        return <button key={square} type="button" aria-label={`${square}${piece ? ` ${piece.color === "w" ? "white" : "black"} ${piece.type}` : " empty"}`} className={("abcdefgh".indexOf(file)+(rank-1))%2===1 ? "dark" : "light"} onClick={()=>callback.current(square)}><span>{piece ? fallbackSymbols[piece.color+piece.type] : ""}</span></button>;
-      })})}</div></div>}
+  return (
+    <div className="chess-scene-shell">
+      <div className="chess-scene" ref={hostRef} aria-label="Interactive 3D tournament chess board">
+        {unavailable && (
+          <div className="chess-perspective">
+            <div className="chess-perspective-board">
+              {ranks.flatMap((rank) => [...files].map((file) => {
+                const square = `${file}${rank}` as Square;
+                const piece = game.get(square);
+                const dark = ("abcdefgh".indexOf(file) + (rank - 1)) % 2 === 1;
+                return (
+                  <button
+                    key={square}
+                    type="button"
+                    aria-label={`${square}${piece ? ` ${piece.color === "w" ? "white" : "black"} ${piece.type}` : " empty"}`}
+                    className={dark ? "dark" : "light"}
+                    onClick={() => callback.current(square)}
+                  >
+                    <span>{piece ? fallbackSymbols[piece.color + piece.type] : ""}</span>
+                  </button>
+                );
+              }))}
+            </div>
+          </div>
+        )}
+      </div>
+      <div className="chess-scene-controls" aria-label="3D board controls">
+        <button type="button" aria-label="Rotate board left" onClick={() => rotate(-Math.PI / 8)}>←</button>
+        <button type="button" aria-label="Rotate board right" onClick={() => rotate(Math.PI / 8)}>→</button>
+        <button type="button" aria-label="Zoom in" onClick={() => zoom(-1)}>+</button>
+        <button type="button" aria-label="Zoom out" onClick={() => zoom(1)}>−</button>
+        <button type="button" aria-label="Reset 3D board view" onClick={resetView}>Reset view</button>
+      </div>
     </div>
-    <div className="chess-scene-controls" aria-label="3D board controls">
-      <button type="button" aria-label="Rotate board left" onClick={()=>rotate(-Math.PI/8)}>←</button>
-      <button type="button" aria-label="Rotate board right" onClick={()=>rotate(Math.PI/8)}>→</button>
-      <button type="button" aria-label="Zoom in" onClick={()=>zoom(-1)}>+</button>
-      <button type="button" aria-label="Zoom out" onClick={()=>zoom(1)}>−</button>
-      <button type="button" aria-label="Reset 3D board view" onClick={resetView}>Reset view</button>
-    </div>
-  </div>;
+  );
 }

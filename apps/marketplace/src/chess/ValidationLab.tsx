@@ -1,7 +1,17 @@
-import { useState, type FormEvent } from "react";
+import { useMemo, useState, type FormEvent } from "react";
 import { Chess } from "chess.js";
+import {
+  OPENING_CHAOS_SCAFFOLDS,
+  evaluateDoctrineTelemetry,
+  type OpeningScaffold,
+} from "./maxChessDoctrine";
 import { isString, useTabDraft } from "../../../pages/src/hooks/useTabDraft";
 import { post, request } from "../api";
+
+interface ValidationLabProps {
+  fen: string;
+  onApplyFen: (nextFen: string, label?: string) => void;
+}
 
 const metrics = [
   { key: "improvement", name: "Piece improvement before commitment", help: "Look for piece improvement before tactical commitment." },
@@ -22,13 +32,13 @@ const isSide = (value: unknown): value is "" | "w" | "b" => value === "" || valu
 const isCounter = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) > 0;
 function isGames(value: unknown): value is RecordGame[] {
   if (!Array.isArray(value) || value.length > 10) return false;
-  return value.every(game => game && typeof game.id === "string" && isCounter(game.number) && (game.side === "w" || game.side === "b") && typeof game.startFen === "string" && (game.pgn === undefined || (typeof game.pgn === "string" && game.pgn.length <= limit)) && Array.isArray(game.moves) && game.moves.length <= limit && game.moves.every((move: unknown) => { const m = move as Record<string, unknown> | null; return m && typeof m.san === "string" && (m.color === "w" || m.color === "b") && isCounter(m.number); }) && game.scores && metrics.every(({key}) => { const score = game.scores[key]; return score && typeof score.value === "string" && (score.value === "" || score.value === "na" || /^(10|[0-9])$/.test(score.value)) && typeof score.evidence === "string" && score.evidence.length <= 300; }));
+  return value.every(game => game && typeof game.id === "string" && isCounter(game.number) && (game.side === "w" || game.side === "b") && typeof game.startFen === "string" && (game.pgn === undefined || typeof game.pgn === "string") && Array.isArray(game.moves) && game.moves.every((move: unknown) => !!move && typeof move === "object" && typeof (move as Record<string, unknown>).san === "string" && ((move as Record<string, unknown>).color === "w" || (move as Record<string, unknown>).color === "b") && isCounter((move as Record<string, unknown>).number)) && !!game.scores && metrics.every(({key}) => !!game.scores[key] && typeof game.scores[key].value === "string" && typeof game.scores[key].evidence === "string"));
 }
 function isComparisons(value: unknown): value is Record<string, Comparison> {
-  return !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every(item => !!item && typeof item === "object" && Object.keys(emptyComparison).every(key => typeof (item as Record<string, unknown>)[key] === "string" && ((item as Record<string, string>)[key]).length <= 1000));
+  return !!value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every(item => !!item && typeof item === "object" && Object.keys(emptyComparison).every(key => typeof (item as Record<string, unknown>)[key] === "string"));
 }
 
-export default function ValidationLab() {
+export default function ValidationLab({ fen, onApplyFen }: ValidationLabProps) {
   const [pgn, setPgn, pgnFailed] = useTabDraft("marketplace-tab", "chess-review-pgn", "", (value): value is string => isString(value) && value.length <= limit);
   const [side, setSide, sideFailed] = useTabDraft<"" | "w" | "b">("marketplace-tab", "chess-review-side", "", isSide);
   const [games, setGames, gamesFailed] = useTabDraft<RecordGame[]>("marketplace-tab", "chess-review-games", [], isGames);
@@ -40,6 +50,30 @@ export default function ValidationLab() {
   const [revision, setRevision] = useState<string | null>(null);
   const [syncBusy, setSyncBusy] = useState(false);
   const [syncStatus, setSyncStatus] = useState("");
+  const [selectedScaffoldId, setSelectedScaffoldId] = useState<string>(() => OPENING_CHAOS_SCAFFOLDS[0]?.id ?? "");
+
+  const selectedScaffold: OpeningScaffold | undefined = useMemo(
+    () => OPENING_CHAOS_SCAFFOLDS.find(scaffold => scaffold.id === selectedScaffoldId) ?? OPENING_CHAOS_SCAFFOLDS[0],
+    [selectedScaffoldId],
+  );
+  const telemetry = useMemo(() => {
+    try {
+      return evaluateDoctrineTelemetry(fen);
+    } catch {
+      return null;
+    }
+  }, [fen]);
+
+  function loadScaffold() {
+    if (!selectedScaffold) return;
+    try {
+      const position = new Chess();
+      position.loadPgn(selectedScaffold.pgn);
+      onApplyFen(position.fen(), selectedScaffold.name);
+    } catch {
+      setError("Could not load this opening scaffold.");
+    }
+  }
 
   function addGame(event: FormEvent) {
     event.preventDefault();
@@ -51,7 +85,7 @@ export default function ValidationLab() {
       chess.loadPgn(pgn);
       const history = chess.history({ verbose: true });
       if (!history.length) { setError("The PGN must contain at least one legal move."); return; }
-      const startFen = history[0].before;
+      const startFen = history[0]!.before;
       const moves = history.map(move => ({ san: move.san, color: move.color, number: Number(move.before.split(" ")[5]) }));
       if (games.some(game => game.startFen === startFen && game.moves.map(move => move.san).join(" ") === moves.map(move => move.san).join(" "))) {
         setError("This game is already in the batch."); return;
@@ -69,7 +103,7 @@ export default function ValidationLab() {
   }
   const missingEvidence = games.some(game => metrics.some(({key}) => game.scores[key].value !== "" && game.scores[key].value !== "na" && !game.scores[key].evidence.trim()));
   function exportReview() {
-    const payload = { format: "max-chess-local-review-v1", note: "Manual, provisional annotations; identity headers and comments omitted. Scores are not validated assessments.", games: games.map(({id, number, side, startFen, moves, scores}) => ({ number, side, startFen, moves, scores, comparison: comparisons[id] ?? emptyComparison })) };
+    const payload = { format: "max-chess-local-review-v1", note: "Manual, provisional annotations; identity headers and comments omitted. Scores are not validated assessments.", games: games.map(({id, number, side, startFen, moves, scores}) => ({id, number, side, startFen, moves, scores})), comparisons };
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" }));
     const link = document.createElement("a"); link.href = url; link.download = "max-chess-review.json"; link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
@@ -102,11 +136,31 @@ export default function ValidationLab() {
     finally { setSyncBusy(false); }
   }
   return <section className="chess-validation" id="validation" aria-labelledby="validation-title">
-    <div className="chess-section-top"><div><span className="chess-kicker">RESEARCH / REVIEW WORKSPACE</span><h2 id="validation-title">Test the hypothesis.</h2><p>Prepare up to ten additional games for a structured review of the proposed sequence: stabilize, improve, restrict, coordinate, execute.</p></div><span className="chess-tag">LOCAL / MANUAL</span></div>
+    <div className="chess-section-top"><div><span className="chess-kicker">RESEARCH / REVIEW WORKSPACE</span><h2 id="validation-title">Test the hypothesis.</h2><p>Prepare up to ten additional games for a structured, evidence-based review.</p></div></div>
+    <section className="validation-doctrine" aria-label="Opening scaffolds and doctrine telemetry">
+      <div className="validation-header"><div><span className="chess-small-label">POSITION EXPLORER</span><h3>Opening chaos scaffolds.</h3></div><span className="chess-tag">EXPERIMENTAL</span></div>
+      <p>Explore illustrative opening positions and descriptive heuristic telemetry. These metrics are not engine evaluations, win probabilities, or player assessments.</p>
+      <label htmlFor="chaos-scaffold-select">Opening scaffold</label>
+      <select id="chaos-scaffold-select" value={selectedScaffold?.id ?? ""} onChange={event => setSelectedScaffoldId(event.target.value)}>
+        {OPENING_CHAOS_SCAFFOLDS.map(scaffold => <option key={scaffold.id} value={scaffold.id}>{scaffold.name}</option>)}
+      </select>
+      <button type="button" onClick={loadScaffold} disabled={!selectedScaffold}>Load scaffold position into the board</button>
+      {selectedScaffold && <div><p>{selectedScaffold.trapSummary}</p><p><strong>Illustrative line:</strong> {selectedScaffold.pgn}</p><p><strong>Focus squares:</strong> {selectedScaffold.pressurePockets.join(", ")}</p></div>}
+      <div aria-live="polite">
+        <h4>Doctrine telemetry for current position</h4>
+        {telemetry ? <dl>
+          <dt>Pressure score</dt><dd>{telemetry.pressureScore}</dd>
+          <dt>Knight suffocation (White / Black)</dt><dd>{telemetry.knightSuffocation.white} / {telemetry.knightSuffocation.black}</dd>
+          <dt>King-ring danger (White / Black)</dt><dd>{telemetry.kingRingDanger.white} / {telemetry.kingRingDanger.black}</dd>
+          <dt>Pawn anchor score</dt><dd>{telemetry.anchorScore}</dd>
+          <dt>Fracture squares</dt><dd>{telemetry.fractureSquares.length ? telemetry.fractureSquares.join(", ") : "None detected"}</dd>
+        </dl> : <p role="status">Unable to evaluate telemetry for the current FEN.</p>}
+      </div>
+    </section>
     <div className="validation-layout"><form className="validation-import" onSubmit={addGame}>
       <span className="chess-small-label">01 / ADD A GAME</span><h3>Start with the record.</h3><p>Paste one PGN or choose a PGN file. Select the side played by the person being reviewed.</p>
-      <label htmlFor="validation-pgn">PGN text</label><textarea id="validation-pgn" value={pgn} maxLength={limit} onChange={event => setPgn(event.target.value)} placeholder="Paste a complete game in PGN format" />
-      <label htmlFor="validation-file">Or choose a PGN file</label><input key={fileKey} id="validation-file" type="file" accept=".pgn,text/plain,application/x-chess-pgn" onChange={event => { const file = event.target.files?.[0]; if (!file) return; if (file.size > limit) { setPgn(""); setError("Choose a file no larger than 100 KB."); return; } file.text().then(text => { setPgn(text); setError(""); }).catch(() => setError("Could not read the file.")); }} />
+      <label htmlFor="validation-pgn">PGN text</label><textarea id="validation-pgn" value={pgn} maxLength={limit} onChange={event => setPgn(event.target.value)} placeholder="Paste a complete game record" />
+      <label htmlFor="validation-file">Or choose a PGN file</label><input key={fileKey} id="validation-file" type="file" accept=".pgn,text/plain,application/x-chess-pgn" onChange={event => { const file = event.target.files?.[0]; if (file) void file.text().then(setPgn).catch(() => setError("Could not read this file.")); }} />
       <label htmlFor="validation-side">Player under review</label><select id="validation-side" value={side} onChange={event => setSide(event.target.value as "" | "w" | "b")}><option value="">Choose a side</option><option value="w">White</option><option value="b">Black</option></select>
       {error && <p className="validation-error" role="alert">{error}</p>}
       <button className="chess-primary" disabled={games.length >= 10}>Add to review <span>↗</span></button>
@@ -114,18 +168,20 @@ export default function ValidationLab() {
       {(pgnFailed || sideFailed || gamesFailed || numberFailed || comparisonsFailed) && <p role="alert" className="validation-error">Browser storage is unavailable or full. Export your review before reloading.</p>}
     </form>
     <div className="validation-workspace"><div className="validation-header"><div><span className="chess-small-label">02 / REVIEW</span><h3>Decision traces.</h3></div><span className="chess-tag">{games.length} / 10 GAMES</span></div>
-      <p>Names, ratings, result headers and comments are hidden in the review view. Moves may reveal the outcome, and the importer knows the source; this alone does not establish an independent blind study.</p>
+      <p>Names, ratings, result headers and comments are hidden in the review view. Moves may reveal the outcome, and the importer knows the source; this alone does not establish an independent blind assessment.</p>
       {!games.length && <div className="validation-empty"><span>♘</span><strong>Your review starts here.</strong><p>Add a game to inspect its moves and record evidence.</p></div>}
-      {games.map(game => <article className="validation-game" key={game.id}><div className="validation-game-head"><button type="button" aria-expanded={open === game.id} onClick={() => setOpen(open === game.id ? null : game.id)}>Game {String(game.number).padStart(2,"0")} <span>· {game.side === "w" ? "White" : "Black"} under review · {game.moves.length} plies</span></button><button type="button" className="validation-remove" onClick={() => {setGames(current => current.filter(item => item.id !== game.id)); setComparisons(current => { const next = { ...current }; delete next[game.id]; return next; }); if (open === game.id) setOpen(null);}}>Remove</button></div>
-        {open === game.id && <div className="validation-game-body"><span className="chess-small-label">RECORDED MOVES</span><div className="validation-moves">{game.moves.map((move, i) => <span key={i}>{move.color === "w" ? `${move.number}. ` : i === 0 ? `${move.number}... ` : ""}{move.san} </span>)}</div>
-          <div className="validation-dual"><span className="chess-small-label">DUAL-PERSPECTIVE REVIEW</span><h4>See both sides.</h4><p>Record observed moves and provisional interpretations, with move references. The moves cannot establish what either player thought.</p>{([ ["player", "Player under review: apparent plan"], ["opponent", "Opponent: apparent plan"], ["context", "Position and context"], ["turningPoint", "Turning point and supporting moves"] ] as const).map(([key,label]) => <label key={key}>{label}<textarea maxLength={1000} value={(comparisons[game.id] ?? emptyComparison)[key]} onChange={event => changeComparison(game.id,key,event.target.value)} /></label>)}</div>
+      {games.map(game => <article className="validation-game" key={game.id}><div className="validation-game-head"><button type="button" aria-expanded={open === game.id} onClick={() => setOpen(open === game.id ? null : game.id)}>Game {game.number} · {game.side === "w" ? "White" : "Black"}</button></div>
+        {open === game.id && <div className="validation-game-body"><span className="chess-small-label">RECORDED MOVES</span><div className="validation-moves">{game.moves.map((move, i) => <span key={i}>{move.color === "w" && <strong>{move.number}. </strong>}{move.san} </span>)}</div>
+          <div className="validation-dual"><span className="chess-small-label">DUAL-PERSPECTIVE REVIEW</span><h4>See both sides.</h4><p>Record observed moves and provisional interpretations, with evidence.</p></div>
           <p>Manually score 0–10 or mark not assessable. Record the move numbers supporting each score. These are provisional annotations, not automatic engine evaluations or psychological assessments.</p>
-          <div className="validation-metrics">{metrics.map(({key,name,help}) => <div className="validation-metric" key={key}><div><label htmlFor={`${game.id}-${key}`}>{name}</label><small>{help}</small></div><select id={`${game.id}-${key}`} value={game.scores[key].value} onChange={event => changeScore(game.id,key,{ value:event.target.value })}><option value="">Unscored</option><option value="na">Not assessable</option>{Array.from({length:11},(_,n) => <option value={String(n)} key={n}>{n} / 10</option>)}</select><label className="validation-evidence">Supporting moves / notes<input value={game.scores[key].evidence} onChange={event => changeScore(game.id,key,{evidence:event.target.value})} placeholder="e.g. 18–22" maxLength={300} /></label></div>)}</div></div>}
+          <div className="validation-metrics">{metrics.map(({key,name,help}) => <div className="validation-metric" key={key}><div><label htmlFor={`${game.id}-${key}`}>{name}</label><small>{help}</small></div><select id={`${game.id}-${key}`} value={game.scores[key].value} onChange={event => changeScore(game.id, key, { value: event.target.value })}><option value="">Not scored</option><option value="na">Not assessable</option>{Array.from({length: 11}, (_, score) => <option key={score} value={String(score)}>{score}</option>)}</select><label htmlFor={`${game.id}-${key}-evidence`}>Evidence (move numbers)</label><input id={`${game.id}-${key}-evidence`} value={game.scores[key].evidence} onChange={event => changeScore(game.id, key, { evidence: event.target.value })} placeholder="e.g. 12, 18–20" /></div>)}</div>
+          <div className="validation-comparison">{Object.keys(emptyComparison).map(key => <label key={key}>{key}<input value={comparisons[game.id]?.[key as keyof Comparison] ?? ""} onChange={event => changeComparison(game.id, key as keyof Comparison, event.target.value)} /></label>)}</div>
+        </div>}
       </article>)}
-      {games.length > 0 && <div className="validation-export"><button type="button" onClick={exportReview} disabled={missingEvidence}>Export review JSON</button>{missingEvidence && <p role="status">Add supporting moves or notes for every numerical score before exporting.</p>}</div>}
-      {games.some(game => game.pgn) && <div className="validation-export"><button type="button" onClick={exportPgns}>Download source PGNs</button>{games.some(game => !game.pgn) && <p>Original PGNs are unavailable for some older tab entries.</p>}</div>}
-      <div className="validation-export"><h4>Account review storage</h4><p>Sign in to save this batch, including original PGNs and notes, to your Marketplace account. Loading replaces this tab's review; export your current work first. Only one batch is stored per account.</p><button type="button" disabled={syncBusy || !games.length} onClick={() => void sync("save")}>Save review to account</button>{" "}<button type="button" disabled={syncBusy} onClick={() => void sync("load")}>Load account review</button>{" "}<button type="button" disabled={syncBusy || !revision} onClick={() => void sync("delete")}>Delete account review</button>{syncStatus && <p role="status">{syncStatus}</p>}</div>
-      <p className="chess-footnote">A ten-game batch can inform a preliminary review; it cannot by itself establish a stable signature. Defined scoring rules, independent assessment and broader validation are still needed.</p>
+      {games.length > 0 && <div className="validation-export"><button type="button" onClick={exportReview} disabled={missingEvidence}>Export review JSON</button>{missingEvidence && <p role="status">Add evidence for each score before exporting.</p>}</div>}
+      {games.some(game => game.pgn) && <div className="validation-export"><button type="button" onClick={exportPgns}>Download source PGNs</button>{games.some(game => !game.pgn) && <p>Original PGN is unavailable for one or more games.</p>}</div>}
+      <div className="validation-export"><h4>Account review storage</h4><p>Sign in to save this batch, including original PGNs and notes, to your Marketplace account. Loading replaces this tab's current batch.</p><div><button type="button" onClick={() => void sync("save")} disabled={syncBusy}>Save</button><button type="button" onClick={() => void sync("load")} disabled={syncBusy}>Load</button><button type="button" onClick={() => void sync("delete")} disabled={syncBusy}>Delete saved review</button></div>{syncStatus && <p role="status">{syncStatus}</p>}</div>
+      <p className="chess-footnote">A ten-game batch can inform a preliminary review; it cannot by itself establish a stable signature. Defined scoring rules, independent assessment and broader validation are required.</p>
     </div></div>
   </section>;
 }
